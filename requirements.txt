@@ -1,6 +1,7 @@
 pandas
 numpy
 openpyxl
+defusedxml
 xlrd
 matplotlib
 customtkinter

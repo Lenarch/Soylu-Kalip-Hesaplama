@@ -10,6 +10,7 @@ python -m PyInstaller --noconfirm --onefile --windowed ^
   --name "KapasiteHesaplama" ^
   --collect-data customtkinter ^
   --hidden-import xlrd ^
+  --hidden-import defusedxml ^
   --icon soylu_kapasite.ico ^
   --add-data "soylu_kapasite.ico;." ^
   app.py

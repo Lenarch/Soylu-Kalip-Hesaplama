@@ -390,6 +390,13 @@ OP_HEADERS = {   # Excel başlığı (sadeleştirilmiş) -> veritabanı sütunu
     "ALTERNATIF 3": "alternatif_3",
     "ALTERNATIF 4": "alternatif_4",
     "URETIM SANIYE": "uretim_saniye",
+    # Setup süresi (dakika). REFERANS PRES'te şu an yok; bu adlardan biriyle sütun eklenirse okunur.
+    "SETUP SURESI": "setup_dk",
+    "SETUP SURESI (DK)": "setup_dk",
+    "SETUP SURESI DK": "setup_dk",
+    "SETUP (DK)": "setup_dk",
+    "SETUP DK": "setup_dk",
+    "SETUP": "setup_dk",
 }
 OP_REQUIRED = ["urun_kodu", "uretim_presi", "uretim_saniye"]
 
@@ -416,7 +423,8 @@ def parse_operations(path: str, sheet: str):
         names = {v: k for k, v in OP_HEADERS.items()}
         raise ValueError("Şu sütunlar bulunamadı: " + ", ".join(names[c] for c in missing))
 
-    miss_formula = _uncached_formulas(path, sheet, raw, hdr, cols["urun_kodu"], [cols["uretim_saniye"]])
+    miss_formula = _uncached_formulas(path, sheet, raw, hdr, cols["urun_kodu"],
+                                      [cols[c] for c in ("uretim_saniye", "setup_dk") if c in cols])
     if miss_formula:
         raise ValueError(f"{len(miss_formula)} hücrede formül var ama sonucu kayıtlı değil (ör. "
                          f"{', '.join(miss_formula[:6])}). Dosyayı Excel'de açıp kaydedin, sonra tekrar deneyin.")
@@ -429,7 +437,7 @@ def parse_operations(path: str, sheet: str):
         rec = {}
         for c in OP_COLUMNS:
             v = row.iloc[cols[c]] if c in cols else None
-            if c == "uretim_saniye":
+            if c in ("uretim_saniye", "setup_dk"):
                 n = pd.to_numeric(v, errors="coerce")
                 rec[c] = float(n) if pd.notna(n) and n > 0 else 0.0
             elif c == "urun_kodu":
@@ -446,6 +454,7 @@ def parse_operations(path: str, sheet: str):
             no_sec.append(kod)
         rows.append(rec)
     df = pd.DataFrame(rows, columns=OP_COLUMNS)
+    df.attrs["has_setup"] = "setup_dk" in cols   # Excel'de setup sütunu var mı (yoksa uygulamadakiler korunur)
     if no_press:
         warnings.append(f"{len(no_press)} satırda Üretim presi boş (ör. {', '.join(no_press[:5])}).")
     if no_sec:

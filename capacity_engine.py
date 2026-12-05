@@ -32,6 +32,44 @@ def normalize_machine(value) -> str:
     return s
 
 
+class CapacityPlan:
+    """Makine kapasitesi: günde kaç vardiya × vardiya kaç saat × haftada kaç gün.
+    default : {"vardiya": 3, "saat": 7, "gun": 5}
+    machines: {"MK066": {"vardiya": 2}, ...}        (eksik alan -> varsayılan)
+    week_days: {"MK066": {"2026-W42": 6}, ...}      (o hafta farklı gün sayısı, ör. hafta sonu mesaisi / tatil)"""
+
+    def __init__(self, default: dict, machines: Optional[dict] = None, week_days: Optional[dict] = None):
+        self.default = default
+        self.machines = machines or {}
+        self.week_days = week_days or {}
+
+    def _get(self, m, key) -> float:
+        v = self.machines.get(m, {}).get(key)
+        return float(self.default[key] if v is None else v)
+
+    def shifts(self, m) -> float:
+        return self._get(m, "vardiya")
+
+    def shift_hours(self, m) -> float:
+        return self._get(m, "saat")
+
+    def daily(self, m) -> float:
+        return self.shifts(m) * self.shift_hours(m)
+
+    def days(self, m, week_id=None) -> float:
+        v = self.week_days.get(m, {}).get(week_id) if week_id else None
+        return float(self._get(m, "gun") if v is None else v)
+
+    def weekly(self, m, week_id=None) -> float:
+        """Haftalık kapasite (saat). week_id verilmezse standart hafta (varsayılan gün sayısı)."""
+        return self.daily(m) * self.days(m, week_id)
+
+    def key(self) -> str:
+        """Ayarların özeti (değişti mi kontrolü için)."""
+        import json
+        return json.dumps([self.default, self.machines, self.week_days], sort_keys=True)
+
+
 class CapacityEngine:
     def __init__(self, plan_file: str, op_file: str):
         self.plan_file = plan_file
@@ -49,6 +87,8 @@ class CapacityEngine:
         self.backlog_month_map: Dict[str, List[str]] = {}
         self.extra_qty_columns: List[str] = []
         self.backlog_used_month: Optional[str] = None
+        self.week_ids: Dict[str, str] = {}   # hafta sütunu -> kalıcı kimlik ("2026-W42")
+        self.press_info: Dict[str, dict] = {}  # pres kodu -> {"tonaj": 250.0 | None, "cesit": "KRANK"}
 
     def load_data(self, plan_sheet: str = "Diğer müşteriler DAHİL", op_sheet: str = "Uyum Operasyon Bazlı Saniyeler"):
         """Excel dosyalarını okur, aylar ve haftaları dinamik haritalandırır."""
@@ -114,7 +154,10 @@ class CapacityEngine:
         create_empty_db(db_path)   # eksik tablo/görünüm varsa ekler, veriye dokunmaz
         con = connect(db_path)
         try:
-            ops = pd.read_sql_query("SELECT * FROM operasyonlar", con)
+            # v5: presler ayrı tabloda; düz görünüm eski sütun adlarını verir (uretim_presi, alternatif_1..4)
+            ops = pd.read_sql_query("SELECT * FROM operasyonlar_duz ORDER BY id", con)
+            presses = pd.read_sql_query("SELECT p.kod, p.tonaj, k.ad AS cesit FROM presler p "
+                                        "LEFT JOIN pres_cesitleri k ON k.id = p.cesit_id", con)
             orders = pd.read_sql_query("SELECT urun_kodu, firma, yil, hafta, hafta_yili, ay, adet FROM gecerli_siparisler", con)
             backlog = pd.read_sql_query(
                 "SELECT urun_kodu, firma, yil, ay, backlog_adet, stok_adet FROM gecerli_backlog", con)
@@ -172,6 +215,7 @@ class CapacityEngine:
         # ayları takvim sırasına, ay içinde haftaları sırasına göre diz
         week_cols = sorted(week_month, key=lambda k: (week_month[k][0], ay_no(week_month[k][1]), week_key[k]))
         self.week_month_map = {k: label(week_month[k][1], week_month[k][0]) for k in week_cols}
+        self.week_ids = {k: f"{week_key[k][0]}-W{week_key[k][1]:02d}" for k in week_cols}
         months_sorted = sorted({week_month[k] for k in week_cols}, key=lambda t: (t[0], ay_no(t[1])))
         self.available_months = [label(a, y) for y, a in months_sorted]
 
@@ -229,7 +273,13 @@ class CapacityEngine:
             "pres_tonaji": "BASILDIĞI PRES TONAJI", "uretim_presi": "Üretim presi",
             "alternatif_1": "alternatif 1", "alternatif_2": "alternatif 2",
             "alternatif_3": "alternatif 3", "alternatif_4": "alternatif 4",
-            "uretim_saniye": "ÜRETİM SANİYE"})
+            "uretim_saniye": "ÜRETİM SANİYE", "setup_dk": "SETUP DK",
+            "op_tonaj": "OP TONAJ", "islem_turu": "İŞLEM TÜRÜ", "musteri": "MÜŞTERİ"})
+        # pres kartları (v5): tonaj / çeşit – filtreler ve işi olmayan presler için
+        # (çeşidi boş pres: veritabanından NULL -> pandas'ta NaN gelir; boş yazıya çevrilir)
+        self.press_info = {r.kod: {"tonaj": None if pd.isna(r.tonaj) else float(r.tonaj),
+                                   "cesit": "" if pd.isna(r.cesit) else str(r.cesit)}
+                           for r in presses.itertuples()}
         if not len(self.df_op):
             self.warnings.append("operasyonlar tablosu boş – siparişler saate çevrilemez (makine yükü 0 görünür).")
         if not week_cols:
@@ -248,6 +298,10 @@ class CapacityEngine:
         # [DÜZELTME 1] Operasyon tarafındaki kodları da aynı şekilde normalize et
         self.df_op["BİTMİŞ ÜRÜN KODU"] = self.df_op["BİTMİŞ ÜRÜN KODU"].apply(normalize_code)
         self.df_op["ÜRETİM SANİYE"] = pd.to_numeric(self.df_op["ÜRETİM SANİYE"], errors="coerce").fillna(0)
+        # Setup süresi (dakika): siparişi olan her hafta 1 kez. Sütun yoksa (eski veri / Excel yolu) 0.
+        if "SETUP DK" not in self.df_op.columns:
+            self.df_op["SETUP DK"] = 0.0
+        self.df_op["SETUP DK"] = pd.to_numeric(self.df_op["SETUP DK"], errors="coerce").fillna(0).clip(lower=0)
 
         # Makine isimlerini düzelt
         for m_col in ["Üretim presi", "alternatif 1", "alternatif 2", "alternatif 3", "alternatif 4"]:
@@ -261,25 +315,148 @@ class CapacityEngine:
 
         self.unmapped_df = self.df_plan[self.df_plan[ref_col].isin(unmapped_refs)].copy()
 
+        # v5: tonaj / işlem türü / müşteri / sıra (Excel yolunda yoksa 'BASILDIĞI PRES TONAJI'ndan türetilir)
+        self._add_op_info()
+
         # 4. Ana Eşleştirme (Merge)
         self.merged_df = pd.merge(
             self.df_plan,
             self.df_op[[
                 "BİTMİŞ ÜRÜN KODU", "OPERASYON STOK KODU", "BASILDIĞI PRES TONAJI",
-                "Üretim presi", "alternatif 1", "alternatif 2", "alternatif 3", "alternatif 4", "ÜRETİM SANİYE"
+                "Üretim presi", "alternatif 1", "alternatif 2", "alternatif 3", "alternatif 4", "ÜRETİM SANİYE",
+                "SETUP DK", "OP TONAJ", "İŞLEM TÜRÜ", "MÜŞTERİ", "OP SIRA"
             ]],
             left_on=ref_col,
             right_on="BİTMİŞ ÜRÜN KODU",
             how="inner"
         )
-
+        self.merged_df = self._split_shared_presses(self.merged_df)
+        self._add_filter_keys(self.merged_df)
         return self
 
-    def calculate_workload(self, selected_months: Optional[List[str]] = None) -> pd.DataFrame:
+    # ------------------------------------------------------------------
+    # v5: aynı anda çalışan presler, pres / operasyon bilgisi ve filtreler
+    # ------------------------------------------------------------------
+    SHARED_SEP = "+"           # "MK171 + MK172" = iş iki preste AYNI ANDA çalışır
+    NONE_KEY = "—"             # filtrede "bilgi yok" seçeneği
+    # filtre adı -> satırdaki anahtar sütunu (hepsi yazı: "250", "KRANK", "10", "VALEO BURSA" ya da "—")
+    FILTER_COLS = {"op_tonaj": "F_OP_TONAJ", "islem_turu": "F_ISLEM", "sira": "F_SIRA", "musteri": "F_MUSTERI",
+                   "pres_tonaj": "F_PRES_TONAJ", "pres_cesit": "F_PRES_CESIT"}
+    # operasyon filtreleri yükü daraltır; pres filtreleri (tonaj, çeşit) sadece gösterilen presleri
+    OP_FILTERS = ("op_tonaj", "islem_turu", "sira", "musteri")
+    PRESS_FILTERS = ("pres_tonaj", "pres_cesit")
+
+    def _add_op_info(self):
+        from veritabani import parse_tonaj
+        op = self.df_op
+        if "OP TONAJ" not in op.columns or "İŞLEM TÜRÜ" not in op.columns:   # Excel yolu / eski veri
+            parsed = op["BASILDIĞI PRES TONAJI"].map(parse_tonaj) if "BASILDIĞI PRES TONAJI" in op.columns \
+                else pd.Series([(None, None)] * len(op), index=op.index)
+            op["OP TONAJ"] = [t for t, _ in parsed]
+            op["İŞLEM TÜRÜ"] = [k or "" for _, k in parsed]
+        if "BASILDIĞI PRES TONAJI" not in op.columns:
+            op["BASILDIĞI PRES TONAJI"] = ""
+        if "MÜŞTERİ" not in op.columns:
+            op["MÜŞTERİ"] = ""
+        op["OP TONAJ"] = pd.to_numeric(op["OP TONAJ"], errors="coerce")
+        op["İŞLEM TÜRÜ"] = op["İŞLEM TÜRÜ"].fillna("").astype(str).str.strip()
+        op["MÜŞTERİ"] = op["MÜŞTERİ"].fillna("").astype(str).str.strip()
+        code = op["OPERASYON STOK KODU"].fillna("").astype(str)
+        op["OP SIRA"] = code.str.extract(r"-(\d+)\s*$", expand=False).fillna("")   # 1018131-20 -> "20"
+
+    def _split_shared_presses(self, df: pd.DataFrame) -> pd.DataFrame:
+        """'MK171 + MK172' (aynı anda çalışan presler) satırını n satıra böler: adetler 1/n, her satır bir preste.
+        Setup her preste ayrı sayılır (iki makine de ayarlanır). 'AYNI ANDA' sütunu = n."""
+        df = df.copy()
+        df["AYNI ANDA"] = 1
+        parts = df["Üretim presi"].fillna("").astype(str).str.split(r"\s*\+\s*", regex=True)
+        n = parts.map(lambda p: len([x for x in p if x]))
+        multi = n > 1
+        if not multi.any():
+            return df
+        qty = [q for q in dict.fromkeys(self.week_columns + list(self.backlog_columns)
+                                         + list(getattr(self, "extra_qty_columns", []))) if q in df.columns]
+        rows = []
+        for i in df.index[multi]:
+            presses = [x for x in parts[i] if x]
+            for p in presses:
+                r = df.loc[i].copy()
+                for q in qty:
+                    r[q] = float(r[q]) / len(presses)
+                r["Üretim presi"] = p
+                r["AYNI ANDA"] = len(presses)
+                rows.append(r)
+        return pd.concat([df[~multi], pd.DataFrame(rows)], ignore_index=True)
+
+    def _add_filter_keys(self, df: pd.DataFrame):
+        """Filtre seçeneklerinin anahtarları (yazı). Pres tonajı / çeşidi pres kartından gelir."""
+        none = self.NONE_KEY
+        num = lambda v: none if v is None or pd.isna(v) else (f"{float(v):g}")
+        info = getattr(self, "press_info", {}) or {}
+        df["PRES TONAJ"] = df["Üretim presi"].map(lambda m: (info.get(m) or {}).get("tonaj"))
+        df["PRES ÇEŞİDİ"] = df["Üretim presi"].map(lambda m: (info.get(m) or {}).get("cesit") or "")
+        df["F_OP_TONAJ"] = df["OP TONAJ"].map(num)
+        df["F_ISLEM"] = df["İŞLEM TÜRÜ"].replace("", none)
+        df["F_SIRA"] = df["OP SIRA"].replace("", none)
+        df["F_MUSTERI"] = df["MÜŞTERİ"].replace("", none)
+        df["F_PRES_TONAJ"] = df["PRES TONAJ"].map(num)
+        df["F_PRES_CESIT"] = df["PRES ÇEŞİDİ"].replace("", none)
+
+    def press_filter_keys(self, machine: str) -> dict:
+        """Bir presin (işi olmasa da) pres filtresi anahtarları: {"pres_tonaj": "250", "pres_cesit": "KRANK"}."""
+        i = (getattr(self, "press_info", {}) or {}).get(machine) or {}
+        t = i.get("tonaj")
+        return {"pres_tonaj": self.NONE_KEY if t is None else f"{float(t):g}",
+                "pres_cesit": i.get("cesit") or self.NONE_KEY}
+
+    def filter_options(self) -> Dict[str, List[str]]:
+        """Filtre seçenekleri (veride geçen değerler, sıralı). Sayılar sayı sırasıyla, '—' en sonda."""
+        def order(vals):
+            vals = set(vals)
+            nums = sorted((v for v in vals if v != self.NONE_KEY and re.fullmatch(r"\d+(\.\d+)?", v)), key=float)
+            txt = sorted(v for v in vals if v != self.NONE_KEY and v not in nums)
+            return nums + txt + ([self.NONE_KEY] if self.NONE_KEY in vals else [])
+        df = self.merged_df if self.merged_df is not None else pd.DataFrame()
+        out = {k: order(df[c]) if c in df.columns else [] for k, c in self.FILTER_COLS.items()
+               if k in self.OP_FILTERS}
+        presses = set(self.all_machines()) if self.merged_df is not None else set()
+        keys = [self.press_filter_keys(m) for m in presses]
+        for k in self.PRESS_FILTERS:
+            out[k] = order(x[k] for x in keys)
+        return out
+
+    @staticmethod
+    def _fold(s) -> str:
+        s = str(s).replace("i", "İ").replace("ı", "I").upper()
+        for a, b in zip("ÇĞİÖŞÜ", "CGIOSU"):
+            s = s.replace(a, b)
+        return s
+
+    def filter_rows(self, df: pd.DataFrame, op_filter: Optional[dict]) -> pd.DataFrame:
+        """Operasyon filtresi: sadece seçilen işlem türü / op. tonajı / sıra / müşteri / ürün satırları kalır.
+        op_filter: {"islem_turu": {"KRANK"}, "op_tonaj": {"250"}, "sira": {"10"}, "musteri": {...}, "urun": "1018"}"""
+        if not op_filter:
+            return df
+        mask = pd.Series(True, index=df.index)
+        for key in self.OP_FILTERS:
+            vals = op_filter.get(key)
+            if vals:
+                mask &= df[self.FILTER_COLS[key]].isin(set(vals))
+        text = str(op_filter.get("urun") or "").strip()
+        if text:
+            q = self._fold(text)
+            hay = (df[self.ref_col].astype(str) + " " + df["OPERASYON STOK KODU"].fillna("").astype(str)).map(self._fold)
+            mask &= hay.str.contains(q, regex=False)
+        return df[mask]
+
+    def calculate_workload(self, selected_months: Optional[List[str]] = None,
+                           op_filter: Optional[dict] = None) -> pd.DataFrame:
         """
         Madde 1: İstenirse belirli aylar, seçilmezse tüm aylar için hesaplama yapar.
+        op_filter: sadece seçilen operasyonların yükü sayılır (bkz. filter_rows); kapasite değişmez.
         """
         df, group_cols = self._row_hours(selected_months)
+        df = self.filter_rows(df, op_filter)
         # Makine Bazında Özet
         summary = df.groupby("Üretim presi")[group_cols].sum().reset_index()
         summary = summary.sort_values(by="TOPLAM_SAAT", ascending=False).reset_index(drop=True)
@@ -333,9 +510,17 @@ class CapacityEngine:
                 if w in active_weeks:
                     df["STOK_MAHSUP_ADET"] += take
 
-        # Saatleri hesapla: (Adet * Saniye) / 3600
+        # Saatleri hesapla: (Adet * Saniye) / 3600  +  setup (o hafta adedi varsa 1 kez, dakika / 60)
+        setup_h = (df["SETUP DK"] if "SETUP DK" in df.columns else pd.Series(0.0, index=df.index)) / 60.0
+        new = {}
         for w in active_weeks:
-            df[f"{w}_Saat"] = (df[w] * df["ÜRETİM SANİYE"]) / 3600.0
+            new[f"{w}_Setup"] = setup_h.where(df[w] > 1e-9, 0.0)
+            new[f"{w}_Saat"] = (df[w] * df["ÜRETİM SANİYE"]) / 3600.0 + new[f"{w}_Setup"]
+        new["SETUP_SAAT"] = (pd.concat([new[f"{w}_Setup"] for w in active_weeks], axis=1).sum(axis=1)
+                             if active_weeks else pd.Series(0.0, index=df.index))
+        new["SETUP_SAYISI"] = (pd.concat([(df[w] > 1e-9) for w in active_weeks], axis=1).sum(axis=1)
+                               if active_weeks else pd.Series(0, index=df.index))
+        df = pd.concat([df.drop(columns=[c for c in new if c in df.columns]), pd.DataFrame(new, index=df.index)], axis=1)
         for b in self.backlog_columns:
             df[f"{b}_Saat"] = (df[b] * df["ÜRETİM SANİYE"]) / 3600.0
         df["STOKTAN_KARSILANAN_SAAT"] = df["STOK_MAHSUP_ADET"] * df["ÜRETİM SANİYE"] / 3600.0
@@ -351,11 +536,12 @@ class CapacityEngine:
 
         # Genel Toplam
         all_week_saat = [f"{w}_Saat" for w in active_weeks]
-        df["TOPLAM_SAAT"] = df[all_week_saat].sum(axis=1)
+        df["TOPLAM_SAAT"] = df[all_week_saat].sum(axis=1)            # üretim + setup
+        df["URETIM_SAAT"] = df["TOPLAM_SAAT"] - df["SETUP_SAAT"]      # sadece adet × saniye
         df["TOPLAM_ADET"] = df[list(active_weeks)].sum(axis=1) if active_weeks else 0.0
 
         group_cols = (ay_saat_cols + all_week_saat + [f"{b}_Saat" for b in self.backlog_columns]
-                      + ["STOKTAN_KARSILANAN_SAAT", "TOPLAM_SAAT"])
+                      + ["STOKTAN_KARSILANAN_SAAT", "SETUP_SAAT", "TOPLAM_SAAT"])
         return df, group_cols
 
     # ------------------------------------------------------------------
@@ -363,14 +549,18 @@ class CapacityEngine:
     # ------------------------------------------------------------------
     ALT_COLS = ["alternatif 1", "alternatif 2", "alternatif 3", "alternatif 4"]
 
-    def job_list(self, machine: str, selected_months: Optional[List[str]] = None) -> pd.DataFrame:
+    def job_list(self, machine: str, selected_months: Optional[List[str]] = None,
+                 op_filter: Optional[dict] = None) -> pd.DataFrame:
         """Bir makinenin işleri (seçili aylardaki adet / saat, stok düşülmüş) ve tanımlı alternatifleri.
-        'SATIR' sütunu simulate_plan'e verilecek iş numarasıdır."""
+        'SATIR' sütunu simulate_plan'e verilecek iş numarasıdır. op_filter: sadece filtreye uyan işler."""
         machine = normalize_machine(machine)
         df, _ = self._row_hours(selected_months)
         df["SATIR"] = df.index
+        df = self.filter_rows(df, op_filter)
         jobs = df[df["Üretim presi"] == machine]
-        cols = ["SATIR", "Üretim presi", self.ref_col, "OPERASYON STOK KODU", "FİRMA", "ÜRETİM SANİYE", "TOPLAM_ADET", "TOPLAM_SAAT"]
+        cols = ["SATIR", "Üretim presi", self.ref_col, "OPERASYON STOK KODU", "FİRMA", "İŞLEM TÜRÜ", "OP SIRA",
+                "AYNI ANDA", "ÜRETİM SANİYE", "SETUP DK", "TOPLAM_ADET",
+                "URETIM_SAAT", "SETUP_SAAT", "SETUP_SAYISI", "TOPLAM_SAAT"]
         cols = [c for c in cols if c in jobs.columns] + [c for c in self.ALT_COLS if c in jobs.columns]
         out = jobs[cols].copy()
         for c in self.ALT_COLS:
@@ -389,7 +579,8 @@ class CapacityEngine:
                 out.append(v)
         return out
 
-    def simulate_plan(self, transfers: List[dict], selected_months: Optional[List[str]] = None) -> pd.DataFrame:
+    def simulate_plan(self, transfers: List[dict], selected_months: Optional[List[str]] = None,
+                      op_filter: Optional[dict] = None) -> pd.DataFrame:
         """Birden çok aktarımı birlikte uygular.
         transfers: [{"row": SATIR, "target": "MK178", "ratio": 0.5}, ...]  (ratio 0–1, işin payı)
         Aktarılan pay hedef makinede aynı saniyeyle hesaplanır. Aynı işin payları toplamı 1'i geçemez."""
@@ -429,7 +620,8 @@ class CapacityEngine:
         engine_sim.available_months = self.available_months
         engine_sim.backlog_month_map = getattr(self, "backlog_month_map", {})
         engine_sim.extra_qty_columns = getattr(self, "extra_qty_columns", [])
-        return engine_sim.calculate_workload(selected_months=selected_months)
+        engine_sim.ref_col = self.ref_col
+        return engine_sim.calculate_workload(selected_months=selected_months, op_filter=op_filter)
 
     def simulate_transfer(
         self,
@@ -490,48 +682,51 @@ class CapacityEngine:
         return sorted(m for m in self.merged_df["Üretim presi"].unique() if m)
 
     def all_machines(self) -> List[str]:
-        """Ana presler + alternatif olarak geçen tüm presler (kapasite girişi için)."""
+        """Ana presler + alternatif olarak geçen tüm presler + pres kartı olan presler (kapasite girişi için)."""
         if self.merged_df is None:
             return []
         cols = [c for c in ["Üretim presi", "alternatif 1", "alternatif 2", "alternatif 3", "alternatif 4"]
                 if c in self.merged_df.columns]
-        vals = pd.unique(self.merged_df[cols].values.ravel())
+        vals = set(pd.unique(self.merged_df[cols].values.ravel())) | set(getattr(self, "press_info", {}) or {})
         return sorted(v for v in vals if isinstance(v, str) and v)
 
     @staticmethod
-    def apply_capacity(summary: pd.DataFrame, months: List[str],
-                       capacities: Dict[str, float], default_cap: float,
-                       week_month_map: Dict[str, str]) -> pd.DataFrame:
+    def apply_capacity(summary: pd.DataFrame, months: List[str], plan: "CapacityPlan",
+                       week_month_map: Dict[str, str], week_ids: Optional[Dict[str, str]] = None) -> pd.DataFrame:
         """Özet tabloya kapasite ve doluluk ekler.
-        capacities / default_cap: makine başına HAFTALIK kullanılabilir saat.
-        Ay kapasitesi = haftalık kapasite × o ayın planda bulunan hafta sayısı."""
+        Hafta kapasitesi = günlük kapasite (vardiya × saat) × o haftanın gün sayısı (makineye / haftaya göre).
+        Ay kapasitesi = o ayın planda bulunan haftalarının kapasiteleri toplamı.
+        HAFTALIK_KAPASİTE = standart hafta (varsayılan gün sayısıyla), bilgi için."""
         df = summary.copy()
-        cap = df["Üretim presi"].map(lambda m: float(capacities.get(m, default_cap) or 0)).astype(float)
-        capn = cap.replace(0, np.nan)
-        df["HAFTALIK_KAPASİTE"] = cap
+        week_ids = week_ids or {}
+        machines = df["Üretim presi"]
+        df["GÜNLÜK_KAPASİTE"] = machines.map(plan.daily).astype(float)
+        df["HAFTALIK_KAPASİTE"] = machines.map(plan.weekly).astype(float)
         weeks = [w for w, m in week_month_map.items() if m in months and f"{w}_Saat" in df.columns]
         for w in weeks:
-            df[f"{w}_Doluluk_%"] = df[f"{w}_Saat"] / capn * 100
+            wid = week_ids.get(w, w)
+            df[f"{w}_Kapasite"] = machines.map(lambda m: plan.weekly(m, wid)).astype(float)
+            df[f"{w}_Doluluk_%"] = df[f"{w}_Saat"] / df[f"{w}_Kapasite"].replace(0, np.nan) * 100
         for m in months:
             if f"{m}_Saat" not in df.columns:
                 continue
-            n = sum(1 for w in weeks if week_month_map[w] == m)
-            df[f"{m}_Hafta"] = n
-            df[f"{m}_Kapasite"] = cap * n
-            df[f"{m}_Doluluk_%"] = df[f"{m}_Saat"] / (cap * n).replace(0, np.nan) * 100
+            m_weeks = [w for w in weeks if week_month_map[w] == m]
+            df[f"{m}_Hafta"] = len(m_weeks)
+            df[f"{m}_Kapasite"] = df[[f"{w}_Kapasite" for w in m_weeks]].sum(axis=1) if m_weeks else 0.0
+            df[f"{m}_Doluluk_%"] = df[f"{m}_Saat"] / df[f"{m}_Kapasite"].replace(0, np.nan) * 100
         df["HAFTA_SAYISI"] = len(weeks)
-        df["TOPLAM_KAPASİTE"] = cap * len(weeks)
+        df["TOPLAM_KAPASİTE"] = df[[f"{w}_Kapasite" for w in weeks]].sum(axis=1) if weeks else 0.0
         df["DOLULUK_%"] = df["TOPLAM_SAAT"] / df["TOPLAM_KAPASİTE"].replace(0, np.nan) * 100
         return df
 
     def export_to_excel(self, output_file: str, selected_months: Optional[List[str]] = None,
-                        capacities: Optional[Dict[str, float]] = None, default_cap: float = 0.0,
+                        plan: Optional["CapacityPlan"] = None,
                         extra_sheets: Optional[Dict[str, pd.DataFrame]] = None):
         """Sonuçları, Eşleşmeyenleri ve Detayları çok sayfalı Excel'e basar."""
         summary = self.calculate_workload(selected_months)
-        if capacities is not None:
+        if plan is not None:
             months = selected_months or self.available_months
-            summary = self.apply_capacity(summary, months, capacities, default_cap, self.week_month_map)
+            summary = self.apply_capacity(summary, months, plan, self.week_month_map, self.week_ids)
 
         with pd.ExcelWriter(output_file, engine="openpyxl") as writer:
             summary.round(2).to_excel(writer, sheet_name="Makine_Yük_Özeti", index=False)

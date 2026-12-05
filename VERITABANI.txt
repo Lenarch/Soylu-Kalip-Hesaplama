@@ -1,0 +1,67 @@
+VERİTABANI (SQLite) – EXCEL'DEN AKTARMA
+======================================
+
+Uygulama verileri kapasite.db dosyasından okur (exe'nin yanında).
+Plan Excel'leri artık uygulamanın içinden veritabanına aktarılır.
+
+AKTARMA
+-------
+1. "Excel'den Aktar" > Excel dosyasını seçin > sayfayı kontrol edin > "Oku"
+2. Pencerede bulunan aylar listelenir. Her ayın YILINI kontrol edin:
+   - Excel'deki ay başlığında yıl yazıyorsa ("2026 AĞUSTOS") otomatik dolar.
+   - Yazmıyorsa ("AĞUSTOS") yılı siz girersiniz; program tahmin etmez.
+3. "Veritabanına Yaz" > onay. Ardından veriler otomatik yeniden yüklenir.
+
+Excel'in düzeni:
+   - "REFERANS" yazan satır başlık satırıdır; ay adı onun HEMEN ÜSTÜNDEKİ satırda olmalı.
+   - Haftalar W34, W35 ... şeklinde; hangi ayın altındaysa o aya aittir.
+   - Firma, Backlog, Güncel Backlog, Stok Durumu sütunları varsa okunur.
+   - "Saat", "Toplam" gibi sütunlar okunmaz (saat, operasyon saniyelerinden hesaplanır).
+   - Bir dosyada birden fazla ay olabilir; her ay ayrı bir yükleme olarak kaydedilir.
+   - Backlog / stok, dosyadaki ilk aya yazılır.
+
+YIL / AY KURALI
+---------------
+Her şey YIL + AY olarak saklanır. 2026 Ağustos ile 2027 Ağustos birbirine karışmaz.
+Aynı yıl + ay tekrar yüklenirse aktarma penceresinde seçersiniz:
+   - "Yerine geçsin"   : aynı dosyanın güncel hali; o ayın önceki yüklemeleri hesaptan çıkar (silinmez).
+   - "Üstüne eklensin" : başka müşterinin dosyası; o ayın mevcut verisine eklenir.
+     Aynı ürün + firma + hafta iki dosyada da varsa YENİ dosyadaki değer geçerli olur (toplanmaz);
+     yeni dosyada 0 yazan hücre eski siparişi sıfırlar.
+
+İŞLEM KAYDI (Aktarımlar sekmesi)
+--------------------------------
+Her yükleme: tarih, dosya, sayfa, ay/yıl, haftalar, satır sayıları ve durumu ile listelenir.
+   HESAPTA            : hesapta kullanılan yükleme
+   eski (yenisi var)  : aynı ay daha sonra tekrar yüklenmiş
+   geri alındı        : hesaptan çıkarılmış
+"Seçileni Geri Al": yükleme hesaptan çıkar, aynı ay için önceki yükleme varsa o tekrar geçerli olur.
+Hiçbir veri silinmez.
+
+BACKLOG
+-------
+Backlog ve stok AY AY saklanır. Hesapta, seçilen dönemin İLK ayının backlog'u kullanılır
+(o ayın backlog'u yoksa öncesindeki en yakın ayınki).
+
+SİPARİŞLERİ ELLE DÜZENLEME
+--------------------------
+Üstteki "Siparişler" düğmesi: yeni sipariş ekle, adet değiştir, sil (iptal).
+Her "Kaydet", ay başına bir "Elle düzenleme" yüklemesi olarak kaydedilir (Tür: üstüne eklendi):
+   - Silinen sipariş 0 olarak yazılır (iz kalır), hesaptan çıkar.
+   - Aktarımlar'dan "Geri Al" ile o düzenleme geri alınır.
+   - Sonra o ayın tam Excel'i "Yerine geçsin" ile yüklenirse elle düzenlemelerin yerine geçer;
+     "Üstüne eklensin" ile yüklenirse elle düzenlemeler kalır (aynı ürün+firma+hafta için yeni değer geçerli).
+
+OPERASYONLAR
+------------
+Üstteki "Operasyonlar" düğmesiyle açılan pencerede yönetilir (REFERANS PRES şablonundaki sütunlar).
+İlk sefer "Excel'den Al…" ile REFERANS PRES dosyasından alınır, sonra uygulamada eklenir/değiştirilir/silinir.
+SETUP SÜRESİ (dk) sütunu (setup_dk, veritabanı sürüm 4): eski veritabanları açılınca sütun kendiliğinden eklenir (0).
+Not: eski sürüm exe ile Operasyonlar'da "Kaydet" yapılırsa setup süreleri 0'a döner – yeni exe'yi kullanın.
+"Kaydet"e basılmadan veritabanına yazılmaz. Operasyonlar boşken makine yükleri 0 görünür.
+
+TABLOLAR (bilgi için)
+---------------------
+aktarimlar, siparisler, backlog, operasyonlar, urunler
+Görünümler: gecerli_aktarimlar, gecerli_siparisler, gecerli_backlog (hesapta kullanılanlar)
+Yedek almak için kapasite.db dosyasını kopyalamak yeterli.
