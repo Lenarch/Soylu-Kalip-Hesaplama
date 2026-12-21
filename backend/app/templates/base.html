@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block baslik %}Vardiya kaydı{% endblock %} – Soylu Kalıp</title>
+<link rel="stylesheet" href="{{ statik('site.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="serit">
+  <span class="firma">Soylu Kalıp</span>
+  <span class="sayfa">Vardiya sonu kaydı</span>
+</header>
+<main class="{% block main_sinif %}{% endblock %}">
+{% block icerik %}{% endblock %}
+</main>
+</body>
+</html>

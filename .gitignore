@@ -1,0 +1,59 @@
+# Gizli ve kişisel veriler GitHub'a gitmez (depo kurulursa).
+backend/gizli_anahtar.txt
+backend/ayarlar.ini
+backend/sertifika/
+*.db
+*.db-journal
+*.bak
+*.log
+gunluk/
+yedek/
+guncellemeler/
+.venv/
+__pycache__/
+*.pyc
+masaustu/build/
+masaustu/dist/
+
+# Genel yayın için ek kurallar
+# Sertifikalar ve özel anahtarlar
+*.pem
+*.key
+*.crt
+*.cer
+*.pfx
+*.p12
+*.csr
+sertifika/
+# Güncelleme / cihaz imza anahtarları
+*imza_anahtari*
+*_anahtar*.txt
+*.ed25519
+cihaz_anahtarlari/
+# Yerel ayar ve izin listeleri (yalnız .ornek dosyaları depoya girer)
+ayarlar.ini
+cikis_izinleri.ini
+*izinleri.ini
+izin_listesi*
+!*.ornek
+# Güvenlik / savunma notları
+GUVENLIK.md
+SAVUNMA*.md
+savunma*/
+BUGFIX_LOG.md
+# Veritabanı, yedek, günlük, test çıktısı
+*.sqlite
+*.sqlite3
+*.mdf
+*.ldf
+*.bacpac
+yedekler/
+logs/
+test-results/
+playwright-report/
+.pytest_cache/
+.coverage
+htmlcov/
+# Ortam değişkenleri
+.env
+.env.*

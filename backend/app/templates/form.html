@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block baslik %}{{ isci.ad }}{% endblock %}
+{% block head %}<script src="{{ statik('form.js') }}" defer></script>{% endblock %}
+{% block icerik %}
+<div class="kim">
+  <div>
+    <p class="kim-ad">{{ isci.ad }}</p>
+    <p class="kim-sicil">Sicil {{ isci.SicilNo }}</p>
+  </div>
+  <a href="/" class="ikincil">Ben değilim</a>
+</div>
+
+{% if hata %}<p class="hata kutu" role="alert">{{ hata }}</p>{% endif %}
+{% if bilgi %}<p class="basari kutu" role="status">{{ bilgi }}</p>{% endif %}
+
+{% if not acik %}
+{# Açık işi yok: işe başla. Giriş zamanını sunucu yazar. #}
+<form method="post" action="/basla" id="kayit" autocomplete="off" novalidate>
+  <input type="hidden" name="sicil" value="{{ isci.SicilNo }}">
+
+  <fieldset class="bolum tek">
+    <legend>İşe başla</legend>
+    <label for="makine_ara" id="makine-baslik">Hangi makinede çalışacaksın?</label>
+    <input type="search" id="makine_ara" class="secici-ara" autocomplete="off" placeholder="Makine ara: örn. 100"
+           data-liste="makine_listesi" data-yok="makine_yok" aria-controls="makine_listesi" aria-describedby="makine_yok">
+    <div class="makineler" id="makine_listesi" role="radiogroup" aria-labelledby="makine-baslik">
+      {% for m in makineler %}
+      <label class="makine" data-kod="{{ m.makine_kodu }}">
+        <input type="radio" name="makine_kodu" value="{{ m.makine_kodu }}"{% if deger.makine_kodu == m.makine_kodu %} checked{% endif %}>
+        <span><b>{{ m.makine_kodu }}</b><small>{{ 'Pres' if m.makine_turu == 'PRES' else 'CNC' }}</small></span>
+      </label>
+      {% endfor %}
+    </div>
+    <p class="not" id="makine_yok" hidden>Bu aramayla eşleşen makine yok.</p>
+    <p class="not">Giriş saatin, "İşe başla"ya bastığın an olarak kaydedilir.</p>
+  </fieldset>
+
+  <div class="alt-cubuk">
+    <div class="gosterge"></div>
+    <button type="submit" class="ana-dugme">İşe başla</button>
+  </div>
+</form>
+
+{% else %}
+{# Açık işi var: işi kapat. Kapanış zamanını sunucu yazar. #}
+<form method="post" action="/kapat" id="kayit" autocomplete="off" novalidate>
+  <input type="hidden" name="sicil" value="{{ isci.SicilNo }}">
+
+  <div class="ikili">
+    <fieldset class="bolum">
+      <legend>İşi kapat</legend>
+
+      <dl class="bilgi">
+        <dt>Makine</dt><dd id="acik-makine">{{ acik.makine_kodu }}</dd>
+        <dt>Giriş</dt><dd id="acik-giris">{{ giris_metni }}</dd>
+      </dl>
+
+      <label for="parca_ara" id="parca-baslik">Parça</label>
+      <input type="search" id="parca_ara" class="secici-ara" autocomplete="off" placeholder="Parça ara: kod ya da ad"
+             data-liste="parca_listesi" data-yok="parca_yok" aria-controls="parca_listesi" aria-describedby="parca_yok">
+      <div class="makineler" id="parca_listesi" role="radiogroup" aria-labelledby="parca-baslik">
+        {% for p in parcalar if p.makine_kodu == acik.makine_kodu %}
+        <label class="makine" data-kod="{{ p.kod }} {{ p.ad or '' }}">
+          <input type="radio" name="parca_kodu" value="{{ p.kod }}"{% if deger.parca_kodu == p.kod %} checked{% endif %}>
+          <span><b>{{ p.kod }}</b><small>{{ p.ad or '' }}</small></span>
+        </label>
+        {% else %}
+        <p class="hata kutu">Bu makineye bağlı parça tanımlı değil. Amirine haber ver.</p>
+        {% endfor %}
+      </div>
+      <p class="not" id="parca_yok" hidden>Bu aramayla eşleşen parça yok.</p>
+
+      <label for="adet">Üretilen adet</label>
+      <input type="number" id="adet" name="adet" min="0" step="1" inputmode="numeric"
+             value="{{ deger.adet or '' }}" placeholder="0" class="sayi">
+      <p class="not">Kapanış saatin, "İşi kapat"a bastığın an olarak kaydedilir. Hiç üretmediysen de parçayı seç, adede 0 yaz.</p>
+    </fieldset>
+
+    <fieldset class="bolum">
+      <legend>Duruşlar <span class="birim">(dakika)</span></legend>
+      <p class="not">Olmayanları boş bırak.</p>
+      <div class="duruslar">
+        {% for ad, etiket in sebepler if ad != 'diger_durus' %}
+        <label class="durus">
+          <span>{{ etiket }}</span>
+          <input type="number" name="{{ ad }}" min="0" max="660" step="1" inputmode="numeric"
+                 value="{{ deger[ad] or '' }}" class="sayi durus-giris">
+        </label>
+        {% endfor %}
+      </div>
+      <div class="diger">
+        <label for="diger_aciklama">Diğer <span class="birim">(listede olmayan bir olay)</span></label>
+        <div class="diger-satir">
+          <input type="text" id="diger_aciklama" name="diger_aciklama" maxlength="200"
+                 value="{{ deger.diger_aciklama or '' }}" placeholder="Ne oldu? Kısaca yaz">
+          <input type="number" name="diger_durus" min="0" max="660" step="1" inputmode="numeric"
+                 value="{{ deger.diger_durus or '' }}" class="sayi durus-giris" aria-label="Diğer duruş (dakika)"
+                 placeholder="dk">
+        </div>
+      </div>
+    </fieldset>
+  </div>
+
+  <div class="alt-cubuk">
+    <div class="gosterge" aria-live="polite">
+      <span class="gosterge-etiket">Toplam duruş</span>
+      <span class="gosterge-deger"><output id="toplam">0</output> dk</span>
+    </div>
+    <button type="submit" class="ana-dugme">İşi kapat</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

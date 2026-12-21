@@ -1,0 +1,24 @@
+; Bu dosyayı "ayarlar.ini" adıyla kopyalayıp düzenle.
+
+[veritabani]
+; SQL Server Express, aynı bilgisayarda. Windows oturumuyla bağlanır.
+baglanti = DRIVER={ODBC Driver 18 for SQL Server};SERVER=localhost\SQLEXPRESS;DATABASE=SoyluUretim;Trusted_Connection=yes;TrustServerCertificate=yes
+
+[sunucu]
+; İç ağdan erişilecek port
+port = 8000
+; HTTPS (önerilir). Sertifikayı "python sertifika_olustur.py" üretir; iki satırı da doldur.
+; Boş bırakılırsa sunucu şifresiz HTTP ile çalışır.
+; sertifika = C:\SoyluUretim\backend\sertifika\sunucu.crt
+; sertifika_anahtari = C:\SoyluUretim\backend\sertifika\sunucu.key
+
+; API belgesi sayfası (/docs). Üretimde kapalı kalsın; sadece geliştirme için "acik" yap.
+; belgeler = kapali
+
+[guncelleme]
+; Masaüstü uygulamasının yeni sürümlerinin konduğu klasör
+klasor = C:\SoyluUretim\guncellemeler
+; Güncelleme paketlerinin imzasını doğrulayan AÇIK anahtar (guncelleme_imzala.py anahtar-uret verir).
+; Yazılmazsa ya da paket imzasız/imzası geçersizse sunucu güncellemeyi DAĞITMAZ.
+; acik_anahtar = <base64, 44 karakter>
+

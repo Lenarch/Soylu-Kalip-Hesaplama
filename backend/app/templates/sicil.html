@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block baslik %}Sicil no{% endblock %}
+{% block main_sinif %}giris{% endblock %}
+{% block icerik %}
+<form method="post" action="/giris" class="sicil-form" autocomplete="off">
+  <label for="sicil" class="sicil-etiket">Sicil numaranı yaz</label>
+  <input id="sicil" name="sicil" class="sicil-plaka" inputmode="numeric" pattern="[0-9]*"
+         maxlength="5" value="{{ sicil or '' }}" autofocus required
+         {% if hata %}aria-invalid="true" aria-describedby="sicil-hata"{% endif %}>
+  {% if hata %}<p id="sicil-hata" class="hata" role="alert">{{ hata }}</p>{% endif %}
+  <button type="submit" class="ana-dugme">Devam et</button>
+  <p class="not">Kaydı girdikten sonra ekran bir sonraki kişi için kendiliğinden buraya döner.</p>
+</form>
+{% endblock %}

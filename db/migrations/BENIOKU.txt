@@ -1,0 +1,11 @@
+Bu klasöre şema değişikliklerini numaralı dosyalar olarak koy:
+
+  001_parca_agirligi.sql
+  002_hurda_adedi.sql
+
+- Numara üç haneli olmalı ve hep artmalı.
+- Bir kez uygulanmış dosyayı değiştirme; düzeltme gerekirse yeni numarayla yeni dosya yaz.
+- Dosya içinde GO satırları kullanılabilir.
+- API açılırken uygulanmamış dosyaları sırayla çalıştırır ve TblSemaSurumu tablosuna yazar.
+  Bir dosya hata verirse o dosyanın hiçbir değişikliği kalmaz ve API açılmaz.
+- Önemli bir değişiklikten önce veritabanının yedeğini al.

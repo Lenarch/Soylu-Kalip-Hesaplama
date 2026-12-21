@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Makine iş yükü – önizleme</title>
+<meta name="claude:search" content="Soylu Üretim Takip masaüstü uygulamasının Makine iş yükü ekranının web önizlemesi. Her makine için ayrı tablo, satırlarda bastığı parça referansları; ay seçilip Haftalık ve Aylık görünüm arasında geçilir, doluluk yüzdesi renkle işaretlenir. Solda sabit kalan koyu yan menü var. Örnek veriyle çalışan bir kapasite ve iş yükü panosu.">
+<style>
+/* Renkler ve ölçüler tasarım önizlemesinden (amir ve müdür ekranları) alındı. */
+:root {
+  --zemin: #F3F5F7; --kart: #FFFFFF; --cizgi: #D9DEE4; --cizgi-acik: #E6E9ED; --kenar: #B9C1CA;
+  --yazi: #1B1F24; --soluk: #56606B; --mavi: #1D5FA6; --mavi-koyu: #164A82; --mavi-zemin: #E3EEF9;
+  --menu: #1F2A35; --menu-secili: #3A5068; --menu-yazi: #F2F5F8; --menu-soluk: #A9B6C3;
+  --kirmizi: #8F1D14; --kirmizi-zemin: #FDE3E1; --kirmizi-cizgi: #F3B7B1;
+  --sari-zemin: #FFF4D6; --sari-yazi: #6B4A00; --yesil: #1E6B3A; --yesil-zemin: #DDF2E4;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--zemin); color: var(--yazi); font: 14px/1.4 "Segoe UI", Tahoma, Arial, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+.inp { height: 34px; border: 1px solid var(--kenar); border-radius: 4px; padding: 0 8px; background: #fff; width: 100%; }
+.inp:focus, button:focus-visible { outline: 2px solid var(--mavi); outline-offset: 1px; }
+.yukleniyor { padding: 40px; color: var(--soluk); }
+
+/* Düğmeler */
+.dugme { height: 36px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--kenar); background: #fff; }
+.dugme.kucuk { height: 30px; padding: 0 10px; font-size: 13px; }
+.dugme.ana { background: var(--mavi); border-color: var(--mavi); color: #fff; font-weight: 600; }
+.dugme.ana:hover:not(:disabled) { background: var(--mavi-koyu); }
+.dugme.tehlike { border-color: var(--kirmizi); color: var(--kirmizi); font-weight: 600; }
+.dugme.tehlike.dolu { background: var(--kirmizi); color: #fff; }
+
+/* Giriş */
+.giris { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.giris form { width: 360px; background: var(--kart); border: 1px solid var(--cizgi); border-radius: 8px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+.giris .marka { font-size: 11px; letter-spacing: .08em; color: var(--soluk); }
+.giris h1 { margin: 0 0 4px; font-size: 20px; }
+label.alan { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.not { font-size: 12px; color: var(--soluk); }
+.hata-kutu { background: var(--kirmizi-zemin); border: 1px solid var(--kirmizi-cizgi); color: var(--kirmizi); padding: 8px 10px; border-radius: 4px; font-size: 13px; }
+
+/* İskelet */
+.iskelet { display: flex; min-height: 100vh; }
+nav.menu { position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto; box-sizing: border-box; flex: 0 0 210px; background: var(--menu); color: var(--menu-yazi); display: flex; flex-direction: column; gap: 4px; padding: 18px 10px; }
+nav.menu .marka { padding: 0 10px 16px; }
+nav.menu .marka small { display: block; font-size: 11px; letter-spacing: .08em; color: var(--menu-soluk); }
+nav.menu .marka b { font-size: 17px; }
+nav.menu button { display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; border: none; border-radius: 4px; text-align: left; background: transparent; color: var(--menu-yazi); }
+nav.menu button[aria-current="page"] { background: var(--menu-secili); font-weight: 700; }
+nav.menu button.yakinda { color: var(--menu-soluk); }
+nav.menu button.yakinda::after { content: "yakında"; font-size: 10px; letter-spacing: .04em; }
+nav.menu .rozet { min-width: 22px; padding: 1px 7px; border-radius: 10px; background: #F2B33D; color: var(--menu); font-size: 12px; font-weight: 700; text-align: center; }
+nav.menu .rozet.kirmizi { background: #F28B7F; }
+nav.menu .alt { margin-top: auto; padding: 16px 10px 0; font-size: 12px; color: var(--menu-soluk); }
+main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+header.ust { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; background: var(--kart); border-bottom: 1px solid var(--cizgi); }
+header.ust h1 { margin: 0; font-size: 20px; }
+header.ust .tarih { color: var(--soluk); font-size: 13px; }
+header.ust .kisi { display: flex; align-items: center; gap: 12px; text-align: right; font-size: 13px; }
+.icerik { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+
+/* Kartlar, tablolar */
+.sayilar { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.sayi { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 6px; padding: 14px 16px; }
+.sayi .etiket, .sayi .aciklama { font-size: 12px; color: var(--soluk); }
+.sayi .deger { font-size: 26px; font-weight: 700; margin-top: 2px; }
+.sira { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.sira > .genis { flex: 2 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.sira > .dar { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+section.kart { background: var(--kart); border: 1px solid var(--cizgi); border-radius: 6px; }
+section.kart > .baslik { padding: 12px 14px; border-bottom: 1px solid var(--cizgi-acik); }
+section.kart h2 { margin: 0; font-size: 15px; }
+.tablo-kap { overflow-x: auto; }
+table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.t th { text-align: left; font-weight: 600; color: var(--soluk); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--cizgi); white-space: nowrap; }
+.t td { padding: 7px 10px; border-bottom: 1px solid var(--cizgi-acik); vertical-align: middle; }
+.t tbody tr:last-child td { border-bottom: none; }
+.t td.sayi-h, .t th.sayi-h { text-align: right; font-variant-numeric: tabular-nums; }
+.t tr.uyari td { background: var(--kirmizi-zemin); }
+.t tr.secili td { background: var(--mavi-zemin); }
+.t .alt-yazi { font-size: 12px; color: var(--soluk); }
+.bos { padding: 20px; text-align: center; color: var(--soluk); }
+.uyari-serit { display: flex; align-items: center; gap: 10px; background: var(--kirmizi-zemin); border: 1px solid var(--kirmizi-cizgi); color: var(--kirmizi); padding: 10px 12px; border-radius: 6px; }
+.etiket-rozet { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; }
+.etiket-rozet.pres { background: var(--mavi-zemin); color: var(--mavi-koyu); }
+.etiket-rozet.cnc { background: #EDE6F7; color: #4B2C83; }
+.etiket-rozet.bekliyor { background: var(--sari-zemin); color: var(--sari-yazi); }
+.etiket-rozet.onaylandi { background: var(--yesil-zemin); color: var(--yesil); }
+.etiket-rozet.duzeltildi { background: var(--mavi-zemin); color: var(--mavi-koyu); }
+.gecikti { color: var(--kirmizi); font-weight: 700; }
+.yakin { color: var(--sari-yazi); font-weight: 600; }
+
+/* Anahtar (switch) */
+.anahtar { display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px; border: none; background: transparent; font-size: 13px; text-align: left; white-space: nowrap; }
+aside .anahtar { white-space: normal; height: auto; }
+.anahtar .yuva { flex: none; width: 36px; height: 20px; border-radius: 10px; background: #B9C1CA; position: relative; }
+.anahtar .yuva::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: left .15s; }
+.anahtar[aria-checked="true"] .yuva { background: var(--mavi); }
+.anahtar[aria-checked="true"] .yuva::after { left: 18px; }
+
+/* Sağ panel (form) */
+.arac-cubugu { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.arac-cubugu .aciklama { flex: 1 1 320px; font-size: 13px; color: var(--soluk); }
+.arac-cubugu .ara { flex: 0 1 240px; }
+aside.panel { flex: 0 1 360px; max-width: 400px; background: var(--kart); border: 1px solid var(--cizgi); border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+aside.panel .panel-ust { display: flex; justify-content: space-between; align-items: center; }
+aside.panel h2 { margin: 0; font-size: 15px; }
+aside.panel .iki { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+aside.panel .dugmeler { display: flex; gap: 8px; margin-top: 4px; }
+.yer-tutucu { background: var(--kart); border: 1px dashed var(--kenar); border-radius: 6px; padding: 40px; text-align: center; color: var(--soluk); }
+.bildirim { position: fixed; bottom: 20px; right: 20px; background: var(--menu); color: #fff; padding: 10px 14px; border-radius: 6px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+
+/* İş kayıtları */
+.sekme { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--kenar); background: #fff; font-weight: 600; font-size: 13px; }
+.sekme[aria-pressed="true"] { background: var(--mavi); border-color: var(--mavi); color: #fff; }
+.dugme.yesil { border-color: #1C5E35; color: #1C5E35; font-weight: 600; }
+.dugme.yesil.dolu { background: #1C5E35; color: #fff; }
+.etiket-rozet.acik { background: #DDEBF8; color: var(--mavi-koyu); }
+.bilgi-kutu { background: #DDEBF8; color: var(--mavi-koyu); padding: 6px 8px; border-radius: 4px; }
+.mor-kutu { background: #E7E4F7; color: #4B3C8F; padding: 6px 8px; border-radius: 4px; font-size: 12px; }
+.satir-ara { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.satir-ara.kesik { border-bottom: 1px dashed var(--cizgi-acik); padding-bottom: 3px; }
+.inp.sag { text-align: right; }
+.baglanti { border: none; background: none; padding: 0; color: var(--mavi); text-decoration: underline; text-align: left; }
+.baglanti:hover { color: var(--mavi-koyu); }
+
+/* Makine iş yükü */
+.yapiskan-ust { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 10px;
+  margin: -20px -20px 0; padding: 14px 20px 10px; background: var(--zemin); border-bottom: 1px solid var(--cizgi); }
+.sekmeler { display: inline-flex; gap: 6px; }
+.makine-atla { display: flex; flex-wrap: wrap; gap: 6px; }
+.sekme.kucuk { height: 28px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.makine-kart { scroll-margin-top: 130px; }
+.makine-baslik { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.makine-baslik h2 { display: flex; align-items: center; gap: 8px; }
+.t.is-yuku tfoot th, .t.is-yuku tfoot td { background: var(--zemin); font-weight: 700; border-top: 1px solid var(--cizgi); padding: 7px 10px; text-align: left; }
+.t.is-yuku tfoot td.sayi-h { text-align: right; }
+.dol { font-weight: 600; }
+.dol-yakin { color: var(--sari-yazi); }
+.dol-asim { color: var(--kirmizi); }
+
+/* Önizleme */
+:root { color-scheme: light; }
+.onizleme-not { font-size: 12px; color: var(--soluk); }
+.hata-kutu { background: var(--kirmizi-zemin); color: var(--kirmizi); padding: 12px; border-radius: 6px; }
+@media (max-width: 760px) {
+  .iskelet { flex-direction: column; min-width: 0; }
+  main { width: 100%; }
+  nav.menu { position: sticky; top: 0; z-index: 10; height: auto; width: 100%; max-width: 100vw; flex: none; flex-direction: row; overflow-x: auto; padding: 8px; gap: 4px; }
+  nav.menu .marka, nav.menu .alt { display: none; }
+  nav.menu button { flex: none; height: 36px; white-space: nowrap; }
+  nav.menu button.yakinda::after { content: none; }
+  header.ust { padding: 10px 14px; }
+  header.ust .kisi .not { display: none; }
+  .icerik { padding: 14px; }
+  .yapiskan-ust { position: static; margin: -14px -14px 0; padding: 12px 14px; }
+  .arac-cubugu .aciklama { flex-basis: 100%; }
+}
+</style>
+</head>
+<body>
+<div id="uygulama"><p class="yukleniyor">Yükleniyor…</p></div>
+<script>
+{
+"use strict";
+const VERI = {"aylar":["2026-12","2026-11","2026-10"],"veri":{"2026-12":{"ay":"2026-12","bas":"2026-11-30","bit":"2027-01-03","haftalar":[{"hafta":"H49","yil":2026,"no":49,"bas":"2026-11-30","bit":"2026-12-06"},{"hafta":"H50","yil":2026,"no":50,"bas":"2026-12-07","bit":"2026-12-13"},{"hafta":"H51","yil":2026,"no":51,"bas":"2026-12-14","bit":"2026-12-20"},{"hafta":"H52","yil":2026,"no":52,"bas":"2026-12-21","bit":"2026-12-27"},{"hafta":"H53","yil":2026,"no":53,"bas":"2026-12-28","bit":"2027-01-03"}],"makineler":[{"makine_kodu":"Mk 066","makine_turu":"PRES","haftalik_kapasite":120,"aylik_kapasite":600,"parcalar":[{"kod":"P-1004","ad":"Kelepçe","haftalar":{"H49":{"adet":9804,"saat":79.15},"H50":{"adet":9462,"saat":75.57},"H51":{"adet":3455,"saat":30.02},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":22721,"saat":184.73,"siparis":7000},{"kod":"P-1003","ad":"Destek plakası","haftalar":{"H49":{"adet":3167,"saat":49.02},"H50":{"adet":3306,"saat":57.82},"H51":{"adet":2106,"saat":35.73},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":8579,"saat":142.57,"siparis":0}],"toplam":{"haftalar":{"H49":{"adet":12971,"saat":128.17,"doluluk":106.8},"H50":{"adet":12768,"saat":133.39,"doluluk":111.2},"H51":{"adet":5561,"saat":65.75,"doluluk":54.8},"H52":{"adet":0,"saat":0.0,"doluluk":0.0},"H53":{"adet":0,"saat":0.0,"doluluk":0.0}},"adet":31300,"saat":327.3,"doluluk":54.5}},{"makine_kodu":"Mk 100","makine_turu":"PRES","haftalik_kapasite":105,"aylik_kapasite":525,"parcalar":[{"kod":"P-1001","ad":"Braket","haftalar":{"H49":{"adet":11968,"saat":81.0},"H50":{"adet":11355,"saat":81.48},"H51":{"adet":3992,"saat":29.52},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":27315,"saat":192.0,"siparis":12000},{"kod":"P-1004","ad":"Kelepçe","haftalar":{"H49":{"adet":5143,"saat":44.72},"H50":{"adet":5833,"saat":51.1},"H51":{"adet":4487,"saat":37.65},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":15463,"saat":133.47,"siparis":7000}],"toplam":{"haftalar":{"H49":{"adet":17111,"saat":125.72,"doluluk":119.7},"H50":{"adet":17188,"saat":132.58,"doluluk":126.3},"H51":{"adet":8479,"saat":67.17,"doluluk":64.0},"H52":{"adet":0,"saat":0.0,"doluluk":0.0},"H53":{"adet":0,"saat":0.0,"doluluk":0.0}},"adet":42778,"saat":325.47,"doluluk":62.0}},{"makine_kodu":"Mk 170","makine_turu":"PRES","haftalik_kapasite":105,"aylik_kapasite":525,"parcalar":[{"kod":"P-1001","ad":"Braket","haftalar":{"H49":{"adet":4819,"saat":38.28},"H50":{"adet":8088,"saat":59.12},"H51":{"adet":2958,"saat":22.02},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":15865,"saat":119.42,"siparis":12000},{"kod":"P-1002","ad":"Bağlantı sacı","haftalar":{"H49":{"adet":4547,"saat":44.57},"H50":{"adet":4630,"saat":43.15},"H51":{"adet":1588,"saat":14.28},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":10765,"saat":102.0,"siparis":0},{"kod":"P-1005","ad":"Taşıyıcı sac","haftalar":{"H49":{"adet":3923,"saat":43.73},"H50":{"adet":1193,"saat":14.73},"H51":{"adet":1948,"saat":22.47},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":7064,"saat":80.93,"siparis":3500}],"toplam":{"haftalar":{"H49":{"adet":13289,"saat":126.58,"doluluk":120.6},"H50":{"adet":13911,"saat":117.0,"doluluk":111.4},"H51":{"adet":6494,"saat":58.77,"doluluk":56.0},"H52":{"adet":0,"saat":0.0,"doluluk":0.0},"H53":{"adet":0,"saat":0.0,"doluluk":0.0}},"adet":33694,"saat":302.35,"doluluk":57.6}},{"makine_kodu":"Mk 300","makine_turu":"CNC","haftalik_kapasite":80,"aylik_kapasite":400,"parcalar":[{"kod":"C-2002","ad":"Burç","haftalar":{"H49":{"adet":2150,"saat":64.92},"H50":{"adet":1444,"saat":43.5},"H51":{"adet":472,"saat":14.17},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":4066,"saat":122.58,"siparis":0},{"kod":"C-2001","ad":"Mil","haftalar":{"H49":{"adet":376,"saat":14.4},"H50":{"adet":1538,"saat":65.72},"H51":{"adet":0,"saat":0.0},"H52":{"adet":0,"saat":0.0},"H53":{"adet":0,"saat":0.0}},"adet":1914,"saat":80.12,"siparis":800}],"toplam":{"haftalar":{"H49":{"adet":2526,"saat":79.32,"doluluk":99.1},"H50":{"adet":2982,"saat":109.22,"doluluk":136.5},"H51":{"adet":472,"saat":14.17,"doluluk":17.7},"H52":{"adet":0,"saat":0.0,"doluluk":0.0},"H53":{"adet":0,"saat":0.0,"doluluk":0.0}},"adet":5980,"saat":202.7,"doluluk":50.7}}]},"2026-11":{"ay":"2026-11","bas":"2026-11-02","bit":"2026-11-29","haftalar":[{"hafta":"H45","yil":2026,"no":45,"bas":"2026-11-02","bit":"2026-11-08"},{"hafta":"H46","yil":2026,"no":46,"bas":"2026-11-09","bit":"2026-11-15"},{"hafta":"H47","yil":2026,"no":47,"bas":"2026-11-16","bit":"2026-11-22"},{"hafta":"H48","yil":2026,"no":48,"bas":"2026-11-23","bit":"2026-11-29"}],"makineler":[{"makine_kodu":"Mk 066","makine_turu":"PRES","haftalik_kapasite":120,"aylik_kapasite":480,"parcalar":[{"kod":"P-1003","ad":"Destek plakası","haftalar":{"H45":{"adet":4101,"saat":74.07},"H46":{"adet":4383,"saat":80.37},"H47":{"adet":4609,"saat":80.38},"H48":{"adet":4872,"saat":86.6}},"adet":17965,"saat":321.42,"siparis":2500},{"kod":"P-1004","ad":"Kelepçe","haftalar":{"H45":{"adet":7537,"saat":58.13},"H46":{"adet":6140,"saat":50.75},"H47":{"adet":6132,"saat":50.57},"H48":{"adet":5564,"saat":43.92}},"adet":25373,"saat":203.37,"siparis":0}],"toplam":{"haftalar":{"H45":{"adet":11638,"saat":132.2,"doluluk":110.2},"H46":{"adet":10523,"saat":131.12,"doluluk":109.3},"H47":{"adet":10741,"saat":130.95,"doluluk":109.1},"H48":{"adet":10436,"saat":130.52,"doluluk":108.8}},"adet":43338,"saat":524.79,"doluluk":109.3}},{"makine_kodu":"Mk 100","makine_turu":"PRES","haftalik_kapasite":105,"aylik_kapasite":420,"parcalar":[{"kod":"P-1001","ad":"Braket","haftalar":{"H45":{"adet":9307,"saat":63.4},"H46":{"adet":9159,"saat":66.42},"H47":{"adet":11552,"saat":79.83},"H48":{"adet":8348,"saat":59.08}},"adet":38366,"saat":268.73,"siparis":11000},{"kod":"P-1004","ad":"Kelepçe","haftalar":{"H45":{"adet":7290,"saat":65.5},"H46":{"adet":7442,"saat":67.03},"H47":{"adet":4076,"saat":36.48},"H48":{"adet":8264,"saat":73.75}},"adet":27072,"saat":242.77,"siparis":0}],"toplam":{"haftalar":{"H45":{"adet":16597,"saat":128.9,"doluluk":122.8},"H46":{"adet":16601,"saat":133.45,"doluluk":127.1},"H47":{"adet":15628,"saat":116.31,"doluluk":110.8},"H48":{"adet":16612,"saat":132.83,"doluluk":126.5}},"adet":65438,"saat":511.5,"doluluk":121.8}},{"makine_kodu":"Mk 170","makine_turu":"PRES","haftalik_kapasite":105,"aylik_kapasite":420,"parcalar":[{"kod":"P-1001","ad":"Braket","haftalar":{"H45":{"adet":3656,"saat":28.9},"H46":{"adet":3977,"saat":28.75},"H47":{"adet":8764,"saat":66.2},"H48":{"adet":4771,"saat":37.4}},"adet":21168,"saat":161.25,"siparis":11000},{"kod":"P-1005","ad":"Taşıyıcı sac","haftalar":{"H45":{"adet":4434,"saat":50.83},"H46":{"adet":2452,"saat":28.28},"H47":{"adet":1334,"saat":14.23},"H48":{"adet":3012,"saat":36.43}},"adet":11232,"saat":129.78,"siparis":0},{"kod":"P-1002","ad":"Bağlantı sacı","haftalar":{"H45":{"adet":3809,"saat":35.65},"H46":{"adet":3855,"saat":36.2},"H47":{"adet":2234,"saat":22.52},"H48":{"adet":745,"saat":7.33}},"adet":10643,"saat":101.7,"siparis":4000}],"toplam":{"haftalar":{"H45":{"adet":11899,"saat":115.38,"doluluk":109.9},"H46":{"adet":10284,"saat":93.23,"doluluk":88.8},"H47":{"adet":12332,"saat":102.95,"doluluk":98.0},"H48":{"adet":8528,"saat":81.16,"doluluk":77.3}},"adet":43043,"saat":392.73,"doluluk":93.5}},{"makine_kodu":"Mk 300","makine_turu":"CNC","haftalik_kapasite":80,"aylik_kapasite":320,"parcalar":[{"kod":"C-2002","ad":"Burç","haftalar":{"H45":{"adet":1020,"saat":29.88},"H46":{"adet":977,"saat":29.62},"H47":{"adet":1892,"saat":57.67},"H48":{"adet":961,"saat":29.97}},"adet":4850,"saat":147.13,"siparis":0},{"kod":"C-2001","ad":"Mil","haftalar":{"H45":{"adet":1034,"saat":43.35},"H46":{"adet":660,"saat":28.12},"H47":{"adet":522,"saat":21.27},"H48":{"adet":556,"saat":22.05}},"adet":2772,"saat":114.78,"siparis":0}],"toplam":{"haftalar":{"H45":{"adet":2054,"saat":73.23,"doluluk":91.5},"H46":{"adet":1637,"saat":57.74,"doluluk":72.2},"H47":{"adet":2414,"saat":78.94,"doluluk":98.7},"H48":{"adet":1517,"saat":52.02,"doluluk":65.0}},"adet":7622,"saat":261.91,"doluluk":81.8}}]},"2026-10":{"ay":"2026-10","bas":"2026-09-28","bit":"2026-11-01","haftalar":[{"hafta":"H40","yil":2026,"no":40,"bas":"2026-09-28","bit":"2026-10-04"},{"hafta":"H41","yil":2026,"no":41,"bas":"2026-10-05","bit":"2026-10-11"},{"hafta":"H42","yil":2026,"no":42,"bas":"2026-10-12","bit":"2026-10-18"},{"hafta":"H43","yil":2026,"no":43,"bas":"2026-10-19","bit":"2026-10-25"},{"hafta":"H44","yil":2026,"no":44,"bas":"2026-10-26","bit":"2026-11-01"}],"makineler":[{"makine_kodu":"Mk 066","makine_turu":"PRES","haftalik_kapasite":120,"aylik_kapasite":600,"parcalar":[{"kod":"P-1003","ad":"Destek plakası","haftalar":{"H40":{"adet":5412,"saat":95.75},"H41":{"adet":4621,"saat":82.57},"H42":{"adet":2915,"saat":51.25},"H43":{"adet":3964,"saat":71.05},"H44":{"adet":4603,"saat":81.22}},"adet":21515,"saat":381.83,"siparis":0},{"kod":"P-1004","ad":"Kelepçe","haftalar":{"H40":{"adet":4383,"saat":37.47},"H41":{"adet":6242,"saat":51.23},"H42":{"adet":9951,"saat":78.0},"H43":{"adet":7471,"saat":56.62},"H44":{"adet":6689,"saat":51.63}},"adet":34736,"saat":274.95,"siparis":6000}],"toplam":{"haftalar":{"H40":{"adet":9795,"saat":133.22,"doluluk":111.0},"H41":{"adet":10863,"saat":133.8,"doluluk":111.5},"H42":{"adet":12866,"saat":129.25,"doluluk":107.7},"H43":{"adet":11435,"saat":127.67,"doluluk":106.4},"H44":{"adet":11292,"saat":132.85,"doluluk":110.7}},"adet":56251,"saat":656.78,"doluluk":109.5}},{"makine_kodu":"Mk 100","makine_turu":"PRES","haftalik_kapasite":105,"aylik_kapasite":525,"parcalar":[{"kod":"P-1004","ad":"Kelepçe","haftalar":{"H40":{"adet":6475,"saat":58.82},"H41":{"adet":11241,"saat":94.78},"H42":{"adet":6651,"saat":58.27},"H43":{"adet":5685,"saat":50.38},"H44":{"adet":10481,"saat":94.87}},"adet":40533,"saat":357.12,"siparis":6000},{"kod":"P-1001","ad":"Braket","haftalar":{"H40":{"adet":9355,"saat":63.27},"H41":{"adet":4207,"saat":29.03},"H42":{"adet":9170,"saat":66.85},"H43":{"adet":10277,"saat":74.38},"H44":{"adet":5351,"saat":37.3}},"adet":38360,"saat":270.83,"siparis":9000}],"toplam":{"haftalar":{"H40":{"adet":15830,"saat":122.09,"doluluk":116.3},"H41":{"adet":15448,"saat":123.81,"doluluk":117.9},"H42":{"adet":15821,"saat":125.12,"doluluk":119.2},"H43":{"adet":15962,"saat":124.76,"doluluk":118.8},"H44":{"adet":15832,"saat":132.17,"doluluk":125.9}},"adet":78893,"saat":627.95,"doluluk":119.6}},{"makine_kodu":"Mk 170","makine_turu":"PRES","haftalik_kapasite":105,"aylik_kapasite":525,"parcalar":[{"kod":"P-1001","ad":"Braket","haftalar":{"H40":{"adet":4867,"saat":37.52},"H41":{"adet":2636,"saat":21.95},"H42":{"adet":4744,"saat":34.98},"H43":{"adet":5969,"saat":41.88},"H44":{"adet":4562,"saat":37.4}},"adet":22778,"saat":173.73,"siparis":9000},{"kod":"P-1005","ad":"Taşıyıcı sac","haftalar":{"H40":{"adet":3835,"saat":44.25},"H41":{"adet":4282,"saat":49.97},"H42":{"adet":1329,"saat":14.0},"H43":{"adet":1966,"saat":20.9},"H44":{"adet":3164,"saat":36.12}},"adet":14576,"saat":165.23,"siparis":0},{"kod":"P-1002","ad":"Bağlantı sacı","haftalar":{"H40":{"adet":4697,"saat":42.92},"H41":{"adet":2408,"saat":22.72},"H42":{"adet":6852,"saat":64.58},"H43":{"adet":2399,"saat":21.12},"H44":{"adet":789,"saat":7.33}},"adet":17145,"saat":158.67,"siparis":0}],"toplam":{"haftalar":{"H40":{"adet":13399,"saat":124.69,"doluluk":118.8},"H41":{"adet":9326,"saat":94.64,"doluluk":90.1},"H42":{"adet":12925,"saat":113.56,"doluluk":108.2},"H43":{"adet":10334,"saat":83.9,"doluluk":79.9},"H44":{"adet":8515,"saat":80.85,"doluluk":77.0}},"adet":54499,"saat":497.63,"doluluk":94.8}},{"makine_kodu":"Mk 300","makine_turu":"CNC","haftalik_kapasite":80,"aylik_kapasite":400,"parcalar":[{"kod":"C-2001","ad":"Mil","haftalar":{"H40":{"adet":1515,"saat":65.75},"H41":{"adet":545,"saat":21.95},"H42":{"adet":860,"saat":36.23},"H43":{"adet":502,"saat":21.37},"H44":{"adet":1316,"saat":58.88}},"adet":4738,"saat":204.18,"siparis":0},{"kod":"C-2002","ad":"Burç","haftalar":{"H40":{"adet":727,"saat":22.98},"H41":{"adet":2141,"saat":65.13},"H42":{"adet":1147,"saat":35.67},"H43":{"adet":1204,"saat":36.63},"H44":{"adet":499,"saat":14.53}},"adet":5718,"saat":174.95,"siparis":0}],"toplam":{"haftalar":{"H40":{"adet":2242,"saat":88.73,"doluluk":110.9},"H41":{"adet":2686,"saat":87.08,"doluluk":108.9},"H42":{"adet":2007,"saat":71.9,"doluluk":89.9},"H43":{"adet":1706,"saat":58.0,"doluluk":72.5},"H44":{"adet":1815,"saat":73.41,"doluluk":91.8}},"adet":10456,"saat":379.13,"doluluk":94.8}}]}}};
+const durum = { kullanici: { ad_soyad: "Örnek Amir", rol: "AMIR" }, ekran: "isyuku", isYuku: null };
+function h(etiket, nit, ...cocuklar) {
+  const e = document.createElement(etiket);
+  for (const [k, v] of Object.entries(nit || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (k === "value") e.value = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of cocuklar.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return e;
+}
+const $ = (s) => document.querySelector(s);
+const sayiYaz = (n) => Number(n || 0).toLocaleString("tr-TR");
+const tarihOku = (s) => (s ? new Date(String(s).replace(" ", "T")) : null);
+const ikiHane = (n) => String(n).padStart(2, "0");
+const saatYaz = (d) => (d ? `${ikiHane(d.getHours())}:${ikiHane(d.getMinutes())}` : "–");
+
+function bildir(metin) {
+  document.querySelector(".bildirim")?.remove();
+  const b = h("div", { class: "bildirim", role: "status" }, metin);
+  document.body.append(b); setTimeout(() => b.remove(), 2600);
+}
+// Önizleme: sunucu yerine gömülü örnek veri (uygulamadaki /rapor/makine-is-yuku cevabıyla aynı biçim)
+async function api(yontem, yol, govde, p) {
+  if (yol === "/rapor/makine-is-yuku/aylar") return VERI.aylar;
+  if (yol === "/rapor/makine-is-yuku") {
+    if (!VERI.veri[p.ay]) throw new Error(`${p.ay} için önizlemede örnek veri yok.`);
+    return VERI.veri[p.ay];
+  }
+  throw new Error("Önizlemede yok.");
+}
+/* ---------- Makine iş yükü ----------
+   Eski kapasite uygulamasındaki "Makine Yükü" düzeni: her makine için ayrı tablo, satırlarda
+   makinenin bastığı parça referansları; Haftalık görünümde ayın haftaları, Aylık görünümde ayın
+   toplamı (sipariş, adet, saat, pay). Altta toplam, kapasite ve doluluk. */
+const ayAdi = (ay) => { const [y, a] = ay.split("-").map(Number);
+  return new Date(y, a - 1, 1).toLocaleDateString("tr-TR", { month: "long", year: "numeric" }); };
+const saatMetni = (s) => Number(s || 0).toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const kisaTarih = (s) => new Date(s + "T00:00").toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+function dolulukHucre(yuzde) {
+  if (yuzde === null || yuzde === undefined) return h("span", { class: "alt-yazi", title: "Makinede kapasite girilmemiş" }, "–");
+  const sinif = yuzde > 100 ? "dol dol-asim" : yuzde >= 85 ? "dol dol-yakin" : "dol";
+  return h("span", { class: sinif }, `%${yuzde.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`);
+}
+
+function ekranMakineIsYuku(kok) {
+  const d = durum.isYuku || (durum.isYuku = { ay: null, gorunum: "HAFTALIK", aylar: [], veri: null });
+
+  const yukle = async () => {
+    kok.replaceChildren(h("p", { class: "not" }, "Yükleniyor…"));
+    try {
+      if (!d.aylar.length) d.aylar = await api("GET", "/rapor/makine-is-yuku/aylar");
+      if (!d.ay || !d.aylar.includes(d.ay)) d.ay = new Date().toLocaleDateString("sv").slice(0, 7);
+      if (!d.aylar.includes(d.ay)) d.aylar.unshift(d.ay);
+      d.veri = await api("GET", "/rapor/makine-is-yuku", null, { ay: d.ay });
+      ciz();
+    } catch (e) { kok.replaceChildren(h("div", { class: "hata-kutu", role: "alert" }, e.message)); }
+  };
+  const ayaGit = (ay) => { d.ay = ay; yukle(); };
+
+  const ciz = () => {
+    const v = d.veri, i = d.aylar.indexOf(d.ay);
+    const secim = h("select", { class: "inp", "aria-label": "Ay", style: "width:180px", onchange: (e) => ayaGit(e.target.value) },
+      d.aylar.map((a) => h("option", { value: a, selected: a === d.ay ? true : null }, ayAdi(a))));
+    const cubuk = h("div", { class: "arac-cubugu is-yuku-cubuk" },
+      h("button", { class: "dugme kucuk", type: "button", "aria-label": "Önceki ay", disabled: i >= d.aylar.length - 1 ? true : null,
+        onclick: () => ayaGit(d.aylar[i + 1]) }, "‹"),
+      secim,
+      h("button", { class: "dugme kucuk", type: "button", "aria-label": "Sonraki ay", disabled: i <= 0 ? true : null,
+        onclick: () => ayaGit(d.aylar[i - 1]) }, "›"),
+      h("div", { role: "group", "aria-label": "Görünüm", class: "sekmeler" },
+        [["HAFTALIK", "Haftalık"], ["AYLIK", "Aylık"]].map(([k, e]) =>
+          h("button", { type: "button", class: "sekme", "data-gorunum": k, "aria-pressed": d.gorunum === k ? "true" : "false",
+            onclick: () => { d.gorunum = k; ciz(); } }, e))),
+      h("div", { class: "aciklama" },
+        `${ayAdi(v.ay)}: ${v.haftalar.length} hafta (${kisaTarih(v.bas)} – ${kisaTarih(v.bit)}). ` +
+        "Adet ve saat kapanmış iş kayıtlarından; saat = kapanış − giriş."),
+    );
+    const atla = v.makineler.length > 1 ? h("nav", { class: "makine-atla", "aria-label": "Makineye git" },
+      v.makineler.map((m) => h("button", { type: "button", class: "sekme kucuk",
+        onclick: () => document.getElementById(makineId(m))?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+        m.makine_kodu, " ", dolulukHucre(m.toplam.doluluk)))) : null;
+    const kartlar = v.makineler.length
+      ? v.makineler.map((m) => makineKarti(m, v.haftalar))
+      : [h("div", { class: "bos" }, "Tanımlı makine yok. Makine tanımları ekranından ekleyin.")];
+    kok.replaceChildren(h("div", { class: "yapiskan-ust" }, cubuk, atla), ...kartlar);
+  };
+
+  const makineId = (m) => "my-" + m.makine_kodu.replace(/[^A-Za-z0-9]/g, "_");
+
+  const makineKarti = (m, haftalar) => {
+    const kap = d.gorunum === "HAFTALIK"
+      ? (m.haftalik_kapasite ? `Kapasite ${sayiYaz(m.haftalik_kapasite)} sa/hafta` : "Kapasite girilmemiş")
+      : (m.aylik_kapasite ? `Aylık kapasite ${sayiYaz(m.aylik_kapasite)} sa (${haftalar.length} hafta × ${sayiYaz(m.haftalik_kapasite)})` : "Kapasite girilmemiş");
+    const baslik = h("div", { class: "baslik makine-baslik" },
+      h("h2", null, m.makine_kodu, " ", h("span", { class: `etiket-rozet ${m.makine_turu === "CNC" ? "cnc" : "pres"}` }, m.makine_turu)),
+      h("div", { class: "not" }, `${m.parcalar.length} parça referansı · ${kap} · Ay doluluğu `, dolulukHucre(m.toplam.doluluk)));
+    const govde = m.parcalar.length
+      ? (d.gorunum === "HAFTALIK" ? haftalikTablo(m, haftalar) : aylikTablo(m))
+      : h("div", { class: "bos" }, "Bu makineye bağlı parça yok ve bu ay kayıt girilmemiş.");
+    return h("section", { class: "kart makine-kart", id: makineId(m), "data-makine": m.makine_kodu }, baslik, govde);
+  };
+
+  const th = (metin, sag, title) => h("th", { scope: "col", class: sag ? "sayi-h" : null, title: title || null }, metin);
+  const td = (icerik, sag) => h("td", { class: sag ? "sayi-h" : null }, icerik);
+  const referans = (p) => [td(h("b", null, p.kod)), td(p.ad || h("span", { class: "alt-yazi" }, "–"))];
+
+  const haftalikTablo = (m, haftalar) => h("div", { class: "tablo-kap" }, h("table", { class: "t is-yuku" },
+    h("thead", null, h("tr", null, th("Referans"), th("Parça adı"),
+      haftalar.map((hf) => th(h("span", null, hf.hafta, h("span", { class: "alt-yazi" }, ` ${kisaTarih(hf.bas)}`)), true,
+        `${hf.bas} – ${hf.bit}`)),
+      th("Toplam adet", true), th("Toplam saat", true))),
+    h("tbody", null, m.parcalar.map((p) => h("tr", null, ...referans(p),
+      haftalar.map((hf) => { const x = p.haftalar[hf.hafta];
+        return td(x.adet || x.saat ? [h("div", null, sayiYaz(x.adet)), h("div", { class: "alt-yazi" }, `${saatMetni(x.saat)} sa`)]
+          : h("span", { class: "alt-yazi" }, "–"), true); }),
+      td(sayiYaz(p.adet), true), td(saatMetni(p.saat), true)))),
+    h("tfoot", null,
+      h("tr", null, h("th", { scope: "row", colspan: 2 }, "Toplam saat"),
+        haftalar.map((hf) => td(saatMetni(m.toplam.haftalar[hf.hafta].saat), true)),
+        td(sayiYaz(m.toplam.adet), true), td(saatMetni(m.toplam.saat), true)),
+      h("tr", null, h("th", { scope: "row", colspan: 2 }, "Doluluk (haftalık kapasiteye göre)"),
+        haftalar.map((hf) => td(dolulukHucre(m.toplam.haftalar[hf.hafta].doluluk), true)),
+        td("", true), td(dolulukHucre(m.toplam.doluluk), true)))));
+
+  const aylikTablo = (m) => h("div", { class: "tablo-kap" }, h("table", { class: "t is-yuku" },
+    h("thead", null, h("tr", null, th("Referans"), th("Parça adı"),
+      th("Ay siparişi", true, "Parçanın bu aya düşen toplam siparişi (parça birden çok makinede basılabilir)"),
+      th("Üretilen adet", true), th("Çalışma saati", true), th("Makinedeki payı", true))),
+    h("tbody", null, m.parcalar.map((p) => h("tr", null, ...referans(p),
+      td(p.siparis ? sayiYaz(p.siparis) : h("span", { class: "alt-yazi" }, "–"), true),
+      td(sayiYaz(p.adet), true), td(saatMetni(p.saat), true),
+      td(m.toplam.saat ? `%${(p.saat / m.toplam.saat * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}` : "–", true)))),
+    h("tfoot", null,
+      h("tr", null, h("th", { scope: "row", colspan: 3 }, "Toplam"),
+        td(sayiYaz(m.toplam.adet), true), td(saatMetni(m.toplam.saat), true), td("", true)),
+      h("tr", null, h("th", { scope: "row", colspan: 3 }, "Aylık kapasite / doluluk"),
+        td("", true), td(m.aylik_kapasite ? `${sayiYaz(m.aylik_kapasite)} sa` : "–", true), td(dolulukHucre(m.toplam.doluluk), true)))));
+
+  yukle();
+}
+
+
+const EKRANLAR = [["bugun", "Bugün"], ["kayitlar", "İş kayıtları"], ["isyuku", "Makine iş yükü"], ["atama", "Makineler"],
+  ["tanim", "Makine tanımları"], ["kalip", "Kalıp tanımları"], ["parca", "Parça tanımları"], ["calisan", "Çalışanlar"],
+  ["siparis", "Siparişler ve stok"], ["raporlar", "Raporlar"]];
+function anaEkran() {
+  const menu = h("nav", { class: "menu", "aria-label": "Ana menü" },
+    h("div", { class: "marka" }, h("small", null, "SOYLU KALIP"), h("b", null, "Üretim Takip")),
+    EKRANLAR.map(([ad, etiket]) => h("button", { type: "button", "data-ekran": ad,
+      "aria-current": ad === "isyuku" ? "page" : null,
+      onclick: () => ad === "isyuku" ? window.scrollTo({ top: 0, behavior: "smooth" })
+        : bildir(`Önizlemede sadece Makine iş yükü ekranı var. "${etiket}" uygulamada açılır.`) }, h("span", null, etiket))),
+    h("div", { class: "alt" }, "Önizleme · örnek veri"));
+  const icerik = h("div", { class: "icerik", id: "icerik" });
+  const bugun = new Date(2026, 11, 17).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric", weekday: "long" });
+  const ust = h("header", { class: "ust" },
+    h("div", null, h("h1", null, "Makine iş yükü"),
+      h("div", { class: "tarih" }, bugun, " · ", h("span", { class: "onizleme-not" }, "Web önizlemesi, örnek veriyle (Ekim–Aralık 2026)"))),
+    h("div", { class: "kisi" }, h("div", null, h("div", { style: "font-weight:600" }, durum.kullanici.ad_soyad),
+      h("div", { class: "not" }, "Vardiya amiri"))));
+  document.getElementById("uygulama").replaceChildren(h("div", { class: "iskelet" }, menu, h("main", null, ust, icerik)));
+  durum.isYuku = { ay: "2026-12", gorunum: "HAFTALIK", aylar: [], veri: null };
+  ekranMakineIsYuku(icerik);
+}
+anaEkran();
+}
+</script>
+</body>
+</html>
