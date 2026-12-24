@@ -1,23 +1,25 @@
-# --- veri (şirket / müşteri bilgisi) ---
+# Gizli ve kişisel veriler depoya girmez.
+ayarlar.ini
+masaustu.json
+gizli_anahtar.txt
+.env
+*.pem
+*.key
+*.pfx
+*.crt
+*.cer
 *.db
-*.db-journal
-*.kullanimda
-*.xlsx
-*.xlsm
+*.db-*
+*.bak
+*.log
 *.xls
-kapasite_ayarlari.json
-hata_kaydi.txt
-HATA_RAPORU.txt
-
-# --- derleme çıktıları (exe Release'e eklenir) ---
+*.xlsx
+*.exe
+*.spec
+.venv/
+__pycache__/
+.pytest_cache/
 build/
 dist/
-*.spec
-
-# --- python ---
-__pycache__/
-*.pyc
-
-# --- Windows ---
-Thumbs.db
-desktop.ini
+gunluk/
+yedek/

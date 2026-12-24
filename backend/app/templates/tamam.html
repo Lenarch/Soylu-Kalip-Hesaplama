@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block baslik %}{{ baslik }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="5;url=/">{% endblock %}
+{% block main_sinif %}giris{% endblock %}
+{% block icerik %}
+<div class="tamam" role="status">
+  <p class="tamam-baslik">{{ baslik }}</p>
+  <p>{{ satir }}</p>
+  <p class="not">5 saniye sonra sicil ekranına dönülecek.</p>
+  <a href="/" class="ana-dugme">Şimdi dön</a>
+</div>
+{% endblock %}

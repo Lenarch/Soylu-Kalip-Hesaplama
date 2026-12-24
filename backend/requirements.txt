@@ -1,0 +1,5 @@
+fastapi>=0.121     # Depends(scope=...): kayıt, cevaptan önce kesinleşir
+uvicorn[standard]>=0.29
+jinja2>=3.1
+python-multipart>=0.0.9
+pyodbc>=5.1

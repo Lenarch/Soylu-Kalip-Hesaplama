@@ -1,0 +1,13 @@
+; Bu dosyayı "ayarlar.ini" adıyla kopyalayıp düzenle.
+
+[veritabani]
+; SQL Server Express, aynı bilgisayarda. Windows oturumuyla bağlanır (şifre yok).
+; soylu_test deneme veritabanıdır. Gerçek kurulumda kendi veritabanının adını yaz.
+baglanti = DRIVER={ODBC Driver 18 for SQL Server};SERVER=localhost\SQLEXPRESS;DATABASE=soylu_test;Trusted_Connection=yes;TrustServerCertificate=yes
+
+[sunucu]
+port = 8000
+; Dinlenen adres. Varsayılan yalnız bu bilgisayardır. Bağlantı şifrelenmez; ağa açmadan önce BENIOKU.md'yi oku.
+; adres = 127.0.0.1
+; API belgesi sayfası (/docs). Yalnız geliştirme için "acik" yap.
+; belgeler = kapali
